@@ -480,12 +480,28 @@ class DiaryRepository(
                 null
             }
 
+            val diffEvents = mutableListOf<NotificationEventEntity>()
+            val syncTsSec = System.currentTimeMillis() / 1000L
+            val syncCreatedAt = OffsetDateTime.now()
+                .format(DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm:ss"))
+
             hwDeferred.await().onSuccess { resp ->
                 val doneKeys = sessionManager.getDoneHomeworkKeys()
+                val oldHw = dao.getHomeworkSnapshot()
                 val hwEntities = resp.payload.orEmpty().map { dto ->
                     val entity = dto.toEntity(today)
                     if (entity.isDone || homeworkKey(entity) in doneKeys) entity.copy(isDone = true) else entity
                 }
+                diffEvents.addAll(
+                    computeHomeworkDiffs(
+                        oldList = oldHw,
+                        newList = hwEntities,
+                        rangeStartIso = rangeStart.format(isoDate),
+                        rangeEndIso = rangeEnd.format(isoDate),
+                        tsSec = syncTsSec,
+                        createdAt = syncCreatedAt
+                    )
+                )
                 dao.clearHomework()
                 dao.insertHomeworkList(hwEntities)
                 hwStatus = "OK (${hwEntities.size})"
@@ -498,6 +514,7 @@ class DiaryRepository(
             }
 
             subjectMarksDeferred.await().onSuccess { resp ->
+                val oldGrades = dao.getGradesSnapshot()
                 val subjectDtos = resp.payload.orEmpty()
                 val summaryEntities = subjectDtos.map { it.toSummaryEntity(today) }
                 val gradeEntities = subjectDtos
@@ -521,6 +538,14 @@ class DiaryRepository(
                         )
                     }
 
+                diffEvents.addAll(
+                    computeGradesDiffs(
+                        oldList = oldGrades,
+                        newList = gradeEntities,
+                        tsSec = syncTsSec,
+                        createdAt = syncCreatedAt
+                    )
+                )
                 dao.clearSubjectSummaries()
                 dao.insertSubjectSummaries(summaryEntities)
                 dao.clearGrades()
@@ -548,11 +573,21 @@ class DiaryRepository(
             } else {
                 val eventsRes = eventsDeferred.await()
                 if (eventsRes.failedDays < daysToFetch.size) {
-                    dao.deleteLessonsInDateRange("", "")
-                    dao.deleteLessonsInDateRange(
-                        daysToFetch.first().format(isoDate),
-                        daysToFetch.last().format(isoDate)
+                    val rangeFromIso = daysToFetch.first().format(isoDate)
+                    val rangeToIso = daysToFetch.last().format(isoDate)
+                    val oldLessons = dao.getAllLessonsSnapshot()
+                    diffEvents.addAll(
+                        computeLessonsDiffs(
+                            oldList = oldLessons,
+                            newList = eventsRes.lessons,
+                            rangeFromIso = rangeFromIso,
+                            rangeToIso = rangeToIso,
+                            tsSec = syncTsSec,
+                            createdAt = syncCreatedAt
+                        )
                     )
+                    dao.deleteLessonsInDateRange("", "")
+                    dao.deleteLessonsInDateRange(rangeFromIso, rangeToIso)
                     dao.insertLessons(eventsRes.lessons)
                     if (sessionManager.getClassName().isNullOrBlank()) {
                         val detectedClass = eventsRes.lessons.firstOrNull {
@@ -574,6 +609,11 @@ class DiaryRepository(
                     if (eventsRes.authFailed) authFailed = true
                     eventsStatus = "ERR: ${eventsRes.firstError ?: "unknown"}"
                 }
+            }
+
+            if (diffEvents.isNotEmpty()) {
+                dao.insertNotifications(diffEvents)
+                AppLogger.log("DIFF", "Recorded ${diffEvents.size} local change events")
             }
         }
 
@@ -1005,6 +1045,244 @@ class DiaryRepository(
 
     suspend fun markAllNotificationsRead() = withContext(Dispatchers.IO) {
         dao.markAllNotificationsRead()
+    }
+
+    private fun computeHomeworkDiffs(
+        oldList: List<HomeworkEntity>,
+        newList: List<HomeworkEntity>,
+        rangeStartIso: String,
+        rangeEndIso: String,
+        tsSec: Long,
+        createdAt: String
+    ): List<NotificationEventEntity> {
+        // Ignore initial empty cache or local user-created items (small auto-generated IDs)
+        val oldRemote = oldList.filter { it.id >= 10_000L && it.dueDateIso in rangeStartIso..rangeEndIso }
+        if (oldRemote.isEmpty()) return emptyList()
+        val newRemote = newList.filter { it.id >= 10_000L }
+        val oldById = oldRemote.associateBy { it.id }
+        val newById = newRemote.associateBy { it.id }
+        val events = mutableListOf<NotificationEventEntity>()
+
+        for (item in newRemote) {
+            val prev = oldById[item.id]
+            if (prev == null) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_hw_add_${item.id}_$tsSec",
+                        title = "ДОБАВЛЕНО // ДЗ",
+                        description = "${item.subject} (${item.dueDate}): ${item.task}",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = false,
+                        isReadLocal = false,
+                        icon = "diff_added"
+                    )
+                )
+            } else if (prev.task.trim() != item.task.trim()) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_hw_upd_${item.id}_$tsSec",
+                        title = "ИЗМЕНЕНО // ДЗ",
+                        description = "${item.subject} (${item.dueDate})\nБыло: ${prev.task}\nСтало: ${item.task}",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = false,
+                        isReadLocal = false,
+                        icon = "diff_changed"
+                    )
+                )
+            }
+        }
+
+        for (prev in oldRemote) {
+            if (prev.id !in newById) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_hw_del_${prev.id}_$tsSec",
+                        title = "УДАЛЕНО // ДЗ",
+                        description = "${prev.subject} (${prev.dueDate}): ${prev.task}",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = false,
+                        isReadLocal = false,
+                        icon = "diff_removed"
+                    )
+                )
+            }
+        }
+
+        return capDiffEvents(events, "ДЗ", tsSec, createdAt)
+    }
+
+    private fun computeGradesDiffs(
+        oldList: List<GradeEntity>,
+        newList: List<GradeEntity>,
+        tsSec: Long,
+        createdAt: String
+    ): List<NotificationEventEntity> {
+        val oldRemote = oldList.filter { it.id > 0L }
+        if (oldRemote.isEmpty()) return emptyList()
+        val newRemote = newList.filter { it.id > 0L }
+        val oldById = oldRemote.associateBy { it.id }
+        val newById = newRemote.associateBy { it.id }
+        val events = mutableListOf<NotificationEventEntity>()
+
+        for (item in newRemote) {
+            val prev = oldById[item.id]
+            if (prev == null) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_mark_add_${item.id}_$tsSec",
+                        title = "ДОБАВЛЕНО // ОЦЕНКА",
+                        description = "${item.subject} - ${item.score} (${item.dateLabel})",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = item.score <= 3,
+                        isReadLocal = false,
+                        icon = "diff_added"
+                    )
+                )
+            } else if (prev.score != item.score || prev.weight != item.weight) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_mark_upd_${item.id}_$tsSec",
+                        title = "ИЗМЕНЕНО // ОЦЕНКА",
+                        description = "${item.subject}: ${prev.score} → ${item.score} (${item.dateLabel})",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = item.score <= 3,
+                        isReadLocal = false,
+                        icon = "diff_changed"
+                    )
+                )
+            }
+        }
+
+        for (prev in oldRemote) {
+            if (prev.id !in newById) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_mark_del_${prev.id}_$tsSec",
+                        title = "УДАЛЕНО // ОЦЕНКА",
+                        description = "${prev.subject} - ${prev.score} (${prev.dateLabel})",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = false,
+                        isReadLocal = false,
+                        icon = "diff_removed"
+                    )
+                )
+            }
+        }
+
+        return capDiffEvents(events, "ОЦЕНКИ", tsSec, createdAt)
+    }
+
+    private fun computeLessonsDiffs(
+        oldList: List<LessonEntity>,
+        newList: List<LessonEntity>,
+        rangeFromIso: String,
+        rangeToIso: String,
+        tsSec: Long,
+        createdAt: String
+    ): List<NotificationEventEntity> {
+        val oldInRange = oldList.filter { it.id > 0L && it.dateIso in rangeFromIso..rangeToIso }
+        if (oldInRange.isEmpty()) return emptyList()
+        val newInRange = newList.filter { it.id > 0L && it.dateIso in rangeFromIso..rangeToIso }
+        val oldById = oldInRange.associateBy { it.id }
+        val newById = newInRange.associateBy { it.id }
+        val events = mutableListOf<NotificationEventEntity>()
+
+        for (item in newInRange) {
+            val prev = oldById[item.id] ?: continue
+            val wasCancelled = prev.teacher.startsWith("ОТМЕНЁН")
+            val isCancelled = item.teacher.startsWith("ОТМЕНЁН")
+            when {
+                !wasCancelled && isCancelled -> {
+                    events.add(
+                        NotificationEventEntity(
+                            id = "diff_lesson_cancel_${item.id}_$tsSec",
+                            title = "УДАЛЕНО // УРОК ОТМЕНЁН",
+                            description = "${item.subject} (${item.dateIso} · ${item.startTime})",
+                            timestamp = tsSec,
+                            createdAt = createdAt,
+                            isNew = true,
+                            isImportant = true,
+                            isReadLocal = false,
+                            icon = "diff_removed"
+                        )
+                    )
+                }
+                prev.room != item.room || prev.subject != item.subject || prev.startTime != item.startTime -> {
+                    val changes = buildList {
+                        if (prev.subject != item.subject) add("${prev.subject} → ${item.subject}")
+                        if (prev.room != item.room) add("каб. ${prev.room} → ${item.room}")
+                        if (prev.startTime != item.startTime) add("${prev.startTime} → ${item.startTime}")
+                    }.joinToString(" · ")
+                    events.add(
+                        NotificationEventEntity(
+                            id = "diff_lesson_upd_${item.id}_$tsSec",
+                            title = "ИЗМЕНЕНО // РАСПИСАНИЕ",
+                            description = "${item.subject} (${item.dateIso}): $changes",
+                            timestamp = tsSec,
+                            createdAt = createdAt,
+                            isNew = true,
+                            isImportant = false,
+                            isReadLocal = false,
+                            icon = "diff_changed"
+                        )
+                    )
+                }
+            }
+        }
+
+        for (prev in oldInRange) {
+            if (prev.id !in newById) {
+                events.add(
+                    NotificationEventEntity(
+                        id = "diff_lesson_del_${prev.id}_$tsSec",
+                        title = "УДАЛЕНО // УРОК",
+                        description = "${prev.subject} (${prev.dateIso} · ${prev.startTime})",
+                        timestamp = tsSec,
+                        createdAt = createdAt,
+                        isNew = true,
+                        isImportant = false,
+                        isReadLocal = false,
+                        icon = "diff_removed"
+                    )
+                )
+            }
+        }
+
+        return capDiffEvents(events, "РАСПИСАНИЕ", tsSec, createdAt)
+    }
+
+    private fun capDiffEvents(
+        events: List<NotificationEventEntity>,
+        category: String,
+        tsSec: Long,
+        createdAt: String
+    ): List<NotificationEventEntity> {
+        if (events.size <= 15) return events
+        return listOf(
+            NotificationEventEntity(
+                id = "diff_bulk_${category}_$tsSec",
+                title = "ИЗМЕНЕНО // $category",
+                description = "Массовое обновление: зафиксировано ${events.size} изменений.",
+                timestamp = tsSec,
+                createdAt = createdAt,
+                isNew = true,
+                isImportant = false,
+                isReadLocal = false,
+                icon = "diff_changed"
+            )
+        )
     }
 
     suspend fun clearAllLocalData() = withContext(Dispatchers.IO) {

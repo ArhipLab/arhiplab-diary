@@ -1806,6 +1806,17 @@ private fun NotificationsSheetContent(
     onMarkRead: (String) -> Unit,
     onMarkAllRead: () -> Unit
 ) {
+    // 0 = ВСЕ, 1 = ЛЕНТА (портал), 2 = ИЗМЕНЕНИЯ (локальный diff)
+    var filterMode by remember { mutableStateOf(0) }
+    val diffCount = remember(items) { items.count { it.icon.startsWith("diff_") } }
+    val filteredItems = remember(items, filterMode) {
+        when (filterMode) {
+            1 -> items.filter { !it.icon.startsWith("diff_") }
+            2 -> items.filter { it.icon.startsWith("diff_") }
+            else -> items
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1877,6 +1888,40 @@ private fun NotificationsSheetContent(
             }
         }
 
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            val chips = listOf(
+                0 to "ВСЕ",
+                1 to "ЛЕНТА",
+                2 to if (diffCount > 0) "ИЗМЕНЕНИЯ ($diffCount)" else "ИЗМЕНЕНИЯ"
+            )
+            chips.forEach { (mode, label) ->
+                val selected = filterMode == mode
+                Surface(
+                    color = if (selected) NothingWhite else NothingSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (selected) NothingWhite else NothingBorder),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { filterMode = mode }
+                ) {
+                    Text(
+                        text = label,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.8.sp,
+                        color = if (selected) NothingBlack else NothingMuted,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                    )
+                }
+            }
+        }
+
         if (isLoading) {
             Spacer(modifier = Modifier.height(8.dp))
             LinearProgressIndicator(
@@ -1908,7 +1953,7 @@ private fun NotificationsSheetContent(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        if (items.isEmpty() && !isLoading) {
+        if (filteredItems.isEmpty() && !isLoading) {
             Surface(
                 color = NothingSurface,
                 shape = RoundedCornerShape(16.dp),
@@ -1929,7 +1974,7 @@ private fun NotificationsSheetContent(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "СОБЫТИЙ ПОКА НЕТ",
+                        text = if (filterMode == 2) "ИЗМЕНЕНИЙ ПОКА НЕТ" else "СОБЫТИЙ ПОКА НЕТ",
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -1938,7 +1983,11 @@ private fun NotificationsSheetContent(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Как только прилетят оценки или ДЗ — появятся здесь.",
+                        text = if (filterMode == 2) {
+                            "Когда добавят, изменят или удалят оценку/ДЗ/урок — покажется здесь."
+                        } else {
+                            "Как только прилетят оценки или ДЗ — появятся здесь."
+                        },
                         fontFamily = FontFamily.Monospace,
                         fontSize = 10.sp,
                         color = NothingMuted
@@ -1952,14 +2001,14 @@ private fun NotificationsSheetContent(
                     .fillMaxWidth()
                     .weight(1f, fill = false)
             ) {
-                items(items, key = { it.id }) { event ->
+                items(filteredItems, key = { it.id }) { event ->
                     NotificationEventCard(
                         event = event,
                         onClick = { if (!event.isReadLocal) onMarkRead(event.id) }
                     )
                 }
 
-                if (canLoadMore && items.isNotEmpty()) {
+                if (canLoadMore && filterMode != 2 && items.isNotEmpty()) {
                     item(key = "load_more_notifications") {
                         Surface(
                             color = NothingSurface,
@@ -1997,7 +2046,18 @@ private fun NotificationEventCard(
     onClick: () -> Unit
 ) {
     val isUnread = !event.isReadLocal
-    val borderColor = if (isUnread) NothingRed.copy(alpha = 0.55f) else NothingBorder
+    val accentColor = when (event.icon) {
+        "diff_added" -> Color(0xFF4ADE80)
+        "diff_changed" -> Color(0xFFFACC15)
+        "diff_removed" -> NothingRed
+        else -> NothingRed
+    }
+    val isDiffEvent = event.icon.startsWith("diff_")
+    val borderColor = when {
+        isUnread -> accentColor.copy(alpha = 0.65f)
+        isDiffEvent -> accentColor.copy(alpha = 0.28f)
+        else -> NothingBorder
+    }
     val bgColor = if (isUnread) NothingSurfaceElevated else NothingSurface
     val isGradesEvent = event.title.contains("оцен", ignoreCase = true)
 
@@ -2024,12 +2084,12 @@ private fun NotificationEventCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (isUnread) {
+                    if (isUnread || isDiffEvent) {
                         Box(
                             modifier = Modifier
                                 .size(6.dp)
                                 .clip(CircleShape)
-                                .background(NothingRed)
+                                .background(if (isUnread) accentColor else accentColor.copy(alpha = 0.55f))
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                     }
@@ -2039,7 +2099,7 @@ private fun NotificationEventCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
                         letterSpacing = 1.1.sp,
-                        color = if (isUnread) NothingWhite else NothingOffWhite
+                        color = if (isDiffEvent) accentColor else if (isUnread) NothingWhite else NothingOffWhite
                     )
                 }
 
