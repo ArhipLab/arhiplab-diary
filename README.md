@@ -4,15 +4,15 @@
 
 <br/><br/>
 
-[![Release](https://img.shields.io/github/v/release/Arhip4ik/arhiplab-diary?style=for-the-badge&color=D71921&labelColor=0E0E10)](https://github.com/Arhip4ik/arhiplab-diary/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Arhip4ik/arhiplab-diary/total?style=for-the-badge&color=FFFFFF&labelColor=0E0E10)](https://github.com/Arhip4ik/arhiplab-diary/releases)
-[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-0E0E10?style=for-the-badge&logo=android&logoColor=FFFFFF)](https://github.com/Arhip4ik/arhiplab-diary)
+[![Release](https://img.shields.io/github/v/release/ArhipLab/arhiplab-diary?style=for-the-badge&color=D71921&labelColor=0E0E10)](https://github.com/ArhipLab/arhiplab-diary/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/ArhipLab/arhiplab-diary/total?style=for-the-badge&color=FFFFFF&labelColor=0E0E10)](https://github.com/ArhipLab/arhiplab-diary/releases)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-0E0E10?style=for-the-badge&logo=android&logoColor=FFFFFF)](https://github.com/ArhipLab/arhiplab-diary)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-0E0E10?style=for-the-badge&logo=kotlin&logoColor=FFFFFF)](https://kotlinlang.org/)
-[![License](https://img.shields.io/github/license/Arhip4ik/arhiplab-diary?style=for-the-badge&color=18181B&labelColor=0E0E10)](LICENSE)
+[![License](https://img.shields.io/github/license/ArhipLab/arhiplab-diary?style=for-the-badge&color=18181B&labelColor=0E0E10)](LICENSE)
 
 <br/>
 
-**[Скачать готовый APK (v2.8.0)](https://github.com/Arhip4ik/arhiplab-diary/releases/latest)**
+**[Скачать готовый APK (v2.8.0)](https://github.com/ArhipLab/arhiplab-diary/releases/latest)**
 
 </div>
 
@@ -64,7 +64,7 @@
 Требуется Android SDK (API 35) и JDK 17 или JDK 21:
 
 ```bash
-git clone https://github.com/Arhip4ik/arhiplab-diary.git
+git clone https://github.com/ArhipLab/arhiplab-diary.git
 cd arhiplab-diary
 ./gradlew assembleDebug
 ```
