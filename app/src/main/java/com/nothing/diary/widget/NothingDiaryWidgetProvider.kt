@@ -170,7 +170,8 @@ class NothingDiaryWidgetProvider : AppWidgetProvider() {
                             .filter { it.dateIso == futureDay && !it.teacher.startsWith("ОТМЕНЁН") }
                             .sortedBy { it.orderIndex }
                         val first = futureList.first()
-                        val dayLabel = runCatching { LocalDate.parse(futureDay) }.getOrNull()?.let { d ->
+                        val nextDate = runCatching { LocalDate.parse(futureDay) }.getOrNull()
+                        val dayLabel = nextDate?.let { d ->
                             when (d.dayOfWeek.value) {
                                 1 -> "ПН"
                                 2 -> "ВТ"
@@ -181,8 +182,9 @@ class NothingDiaryWidgetProvider : AppWidgetProvider() {
                                 else -> "ВС"
                             } + " ${d.dayOfMonth}"
                         } ?: futureDay
+                        val statusPrefix = if (nextDate == today.plusDays(1)) "ЗАВТРА" else "СЛЕД. УРОКИ"
 
-                        views.setTextViewText(R.id.widget_primary_status, "СЛЕД. ДЕНЬ // $dayLabel")
+                        views.setTextViewText(R.id.widget_primary_status, "$statusPrefix // $dayLabel")
                         views.setTextViewText(R.id.widget_primary_time, "${first.startTime}–${first.endTime}")
                         views.setTextViewText(R.id.widget_primary_subject, first.subject)
                         views.setTextViewText(R.id.widget_primary_meta, "Каб. ${first.room} · ${first.teacher}")
