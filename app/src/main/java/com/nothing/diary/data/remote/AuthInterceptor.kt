@@ -21,7 +21,10 @@ class AuthInterceptor(
             )
             .header("Accept", "application/json, text/plain, */*")
             .header("Origin", "https://authedu.mosreg.ru")
-            .header("Referer", "https://authedu.mosreg.ru/diary/")
+
+        if (original.header("Referer") == null) {
+            builder.header("Referer", "https://authedu.mosreg.ru/diary/")
+        }
 
         if (original.header("Profile-Type") == null) {
             builder.header("Profile-Type", "student")

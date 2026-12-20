@@ -198,7 +198,7 @@ class NothingDiaryWidgetProvider : AppWidgetProvider() {
                             R.id.widget_primary_subject,
                             if (todayLessons.isNotEmpty()) "УРОКИ ОКОНЧЕНЫ" else "УРОКОВ НЕТ"
                         )
-                        views.setTextViewText(R.id.widget_primary_meta, "Открой ArhipLab // Hub для синка")
+                        views.setTextViewText(R.id.widget_primary_meta, "Открой ArhipLab // Diary для синка")
                         bindNextRows(views, emptyList(), actualPendingHw)
                     }
                 }

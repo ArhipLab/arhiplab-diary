@@ -68,3 +68,18 @@ data class SubjectSummaryEntity(
     val period1Average: String = "",
     val period1MarksCsv: String = ""
 )
+
+@Entity(tableName = "notifications")
+data class NotificationEventEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val description: String,
+    val timestamp: Long,
+    val createdAt: String,
+    val isNew: Boolean = false,
+    val isImportant: Boolean = false,
+    val isReadLocal: Boolean = false,
+    val sourceId: Int = 0,
+    val eventId: Int = 0,
+    val icon: String = "bell"
+)

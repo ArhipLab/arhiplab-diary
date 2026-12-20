@@ -5,10 +5,12 @@ import com.nothing.diary.data.local.DiaryDao
 import com.nothing.diary.data.local.GradeEntity
 import com.nothing.diary.data.local.HomeworkEntity
 import com.nothing.diary.data.local.LessonEntity
+import com.nothing.diary.data.local.NotificationEventEntity
 import com.nothing.diary.data.local.SessionManager
 import com.nothing.diary.data.local.SubjectSummaryEntity
 import com.nothing.diary.data.local.WallPostEntity
 import com.nothing.diary.data.remote.DiaryApi
+import com.nothing.diary.data.remote.parseInstantMessagesResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -34,6 +36,7 @@ class DiaryRepository(
     val lessons: Flow<List<LessonEntity>> = dao.observeLessons()
     val grades: Flow<List<GradeEntity>> = dao.observeGrades()
     val subjectSummaries: Flow<List<SubjectSummaryEntity>> = dao.observeSubjectSummaries()
+    val notifications: Flow<List<NotificationEventEntity>> = dao.observeNotifications()
 
     suspend fun ensureMockSeeded() = withContext(Dispatchers.IO) {
         val dbWiped = dao.countLessons() == 0 && dao.countSubjectSummaries() == 0
@@ -47,7 +50,7 @@ class DiaryRepository(
         dao.insertWallPosts(
             listOf(
                 WallPostEntity(
-                    author = "ARHIPLAB // HUB",
+                    author = "ARHIPLAB // DIARY",
                     roleTag = "PINNED",
                     title = "ДЕМО-РЕЖИМ ДНЕВНИКА",
                     body = "Это локальный оффлайн-кэш. Войди через Госуслуги / Мою школу, чтобы подтянуть реальное расписание, ДЗ, класс и оценки.",
@@ -325,6 +328,35 @@ class DiaryRepository(
                 )
             )
         )
+        val nowSec = System.currentTimeMillis() / 1000L
+        dao.insertNotifications(
+            listOf(
+                NotificationEventEntity(
+                    id = "demo-notif-1",
+                    title = "Оценки за день",
+                    description = "Информатика - 5\nАлгебра - 5\nФизика - 4",
+                    timestamp = nowSec - 1800,
+                    createdAt = "СЕГОДНЯ · 17:05",
+                    isNew = true,
+                    isImportant = false,
+                    isReadLocal = false,
+                    sourceId = 9,
+                    eventId = 79
+                ),
+                NotificationEventEntity(
+                    id = "demo-notif-2",
+                    title = "ДЗ на завтра!",
+                    description = "Алгебра, Информатика, Английский язык",
+                    timestamp = nowSec - 86400,
+                    createdAt = "ВЧЕРА · 17:13",
+                    isNew = false,
+                    isImportant = false,
+                    isReadLocal = true,
+                    sourceId = 9,
+                    eventId = 80
+                )
+            )
+        )
         sessionManager.setMockSeeded()
     }
 
@@ -350,6 +382,7 @@ class DiaryRepository(
             dao.clearHomework()
             dao.clearGrades()
             dao.clearSubjectSummaries()
+            dao.clearNotifications()
             sessionManager.clearMockSeededFlag()
             AppLogger.log("SYNC", "Cleared previous demo cache before Mosreg sync")
         }
@@ -411,6 +444,7 @@ class DiaryRepository(
         var hwStatus = "SKIP"
         var marksStatus = "SKIP"
         var eventsStatus = "SKIP"
+        var notifStatus = "SKIP"
         var authFailed = false
         var anySuccess = false
 
@@ -428,6 +462,12 @@ class DiaryRepository(
             val subjectMarksDeferred = async {
                 runCatching {
                     api.getSubjectMarks(studentId = profileId!!)
+                }
+            }
+
+            val notifDeferred = async {
+                runCatching {
+                    fetchAndStoreNotifications(api, page = 0, npp = 20)
                 }
             }
 
@@ -494,6 +534,14 @@ class DiaryRepository(
                 AppLogger.error("SYNC", "subject_marks $marksStatus")
             }
 
+            notifDeferred.await().onSuccess { count ->
+                notifStatus = "OK ($count)"
+                anySuccess = true
+            }.onFailure { err ->
+                notifStatus = "ERR: ${describeError(err)}"
+                AppLogger.error("SYNC", "instantmessages $notifStatus")
+            }
+
             if (eventsDeferred == null) {
                 eventsStatus = "NO person_id ($profileDiag)"
                 AppLogger.error("SYNC", "events skipped: person_id missing")
@@ -550,7 +598,8 @@ class DiaryRepository(
             appendLine("person_id: ${if (!personId.isNullOrBlank()) "OK" else "MISSING"}")
             appendLine("events: $eventsStatus")
             appendLine("homeworks: $hwStatus")
-            append("subject_marks: $marksStatus")
+            appendLine("subject_marks: $marksStatus")
+            append("notifications: $notifStatus")
         }
         SyncReport(banner = banner, details = details)
     }
@@ -904,12 +953,67 @@ class DiaryRepository(
             }
         }
 
+    private suspend fun fetchAndStoreNotifications(
+        api: DiaryApi,
+        page: Int,
+        npp: Int
+    ): Int {
+        val raw = api.getInstantMessages(page = page, npp = npp)
+        val parsed = parseInstantMessagesResponse(raw)
+        if (parsed.isEmpty()) {
+            AppLogger.log("SYNC", "instantmessages(page=$page): 0 items")
+            return 0
+        }
+        val existingList = dao.getNotificationsSnapshot()
+        val existing = existingList.associateBy { it.id }
+        val isFirstImport = existing.isEmpty()
+        val latestKnownTimestamp = existingList.maxOfOrNull { it.timestamp } ?: 0L
+        val merged = parsed.map { item ->
+            val prev = existing[item.id]
+            when {
+                // Keep local read flag if user already saw this notification in app
+                prev != null && prev.isReadLocal -> item.copy(isReadLocal = true, isNew = false)
+                // Already existed unread — keep unread
+                prev != null -> item.copy(isReadLocal = prev.isReadLocal, isNew = prev.isNew || item.isNew)
+                // Older archive pages or first import: trust server is_new flag instead of marking everything unread
+                isFirstImport || page > 0 -> item.copy(isReadLocal = !item.isNew)
+                // Brand new event on page 0: mark unread only if newer than latest cached or server says is_new
+                item.isNew || item.timestamp > latestKnownTimestamp -> item.copy(isReadLocal = false, isNew = true)
+                else -> item.copy(isReadLocal = true, isNew = false)
+            }
+        }
+        dao.insertNotifications(merged)
+        AppLogger.log("SYNC", "instantmessages(page=$page): loaded ${merged.size} items")
+        return merged.size
+    }
+
+    suspend fun refreshNotifications(page: Int = 0, npp: Int = 20): Result<Int> =
+        withContext(Dispatchers.IO) {
+            if (sessionManager.isDemoMode()) {
+                return@withContext Result.success(dao.getNotificationsSnapshot().size)
+            }
+            val api = apiProvider()
+            runCatching { fetchAndStoreNotifications(api, page = page, npp = npp) }
+                .onFailure { err ->
+                    AppLogger.error("SYNC", "instantmessages(page=$page) ERR: ${describeError(err)}")
+                }
+        }
+
+    suspend fun markNotificationRead(id: String) = withContext(Dispatchers.IO) {
+        dao.markNotificationRead(id)
+    }
+
+    suspend fun markAllNotificationsRead() = withContext(Dispatchers.IO) {
+        dao.markAllNotificationsRead()
+    }
+
     suspend fun clearAllLocalData() = withContext(Dispatchers.IO) {
         dao.clearWallPosts()
         dao.clearHomework()
         dao.clearLessons()
         dao.clearGrades()
         dao.clearSubjectSummaries()
+        dao.clearNotifications()
         sessionManager.clearSession()
         AppLogger.clear()
         onCacheUpdated()

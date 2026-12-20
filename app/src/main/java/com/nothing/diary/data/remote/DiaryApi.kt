@@ -1,9 +1,11 @@
 package com.nothing.diary.data.remote
 
+import com.google.gson.JsonElement
 import okhttp3.ResponseBody
 import retrofit2.Response
 import retrofit2.http.GET
 import retrofit2.http.Header
+import retrofit2.http.Headers
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -62,4 +64,14 @@ interface DiaryApi {
     suspend fun getSubjectMarks(
         @Query("student_id") studentId: String
     ): SubjectMarksResponseDto
+
+    @Headers(
+        "X-mes-subsystem: passportweb",
+        "Referer: https://authedu.mosreg.ru/passport/notifications"
+    )
+    @GET("api/instantmessages/v1")
+    suspend fun getInstantMessages(
+        @Query("page") page: Int = 0,
+        @Query("npp") npp: Int = 20
+    ): JsonElement
 }

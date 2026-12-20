@@ -1,9 +1,12 @@
 package com.nothing.diary.data.remote
 
+import com.google.gson.Gson
+import com.google.gson.JsonElement
 import com.google.gson.annotations.SerializedName
 import com.nothing.diary.data.local.GradeEntity
 import com.nothing.diary.data.local.HomeworkEntity
 import com.nothing.diary.data.local.LessonEntity
+import com.nothing.diary.data.local.NotificationEventEntity
 import com.nothing.diary.data.local.SubjectSummaryEntity
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -511,3 +514,69 @@ data class LessonDetailInfo(
     val marks: List<String>,
     val isFromNetwork: Boolean
 )
+
+// --- /api/instantmessages/v1 ---
+
+data class InstantMessageContextDto(
+    @SerializedName("source_id") val sourceId: Int? = null,
+    @SerializedName("source_name") val sourceName: String? = null,
+    @SerializedName("event_id") val eventId: Int? = null,
+    @SerializedName("event_name") val eventName: String? = null
+)
+
+data class InstantMessageDto(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("timestamp") val timestamp: Long? = null,
+    @SerializedName("is_new") val isNew: Boolean? = null,
+    @SerializedName("is_important") val isImportant: Boolean? = null,
+    @SerializedName("created_at") val createdAt: String? = null,
+    @SerializedName("vcu_icon") val vcuIcon: String? = null,
+    @SerializedName("context") val context: InstantMessageContextDto? = null
+) {
+    fun toEntityOrNull(): NotificationEventEntity? {
+        val safeId = id?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return NotificationEventEntity(
+            id = safeId,
+            title = title?.trim().orEmpty().ifBlank { "Уведомление" },
+            description = description?.trim().orEmpty(),
+            timestamp = timestamp ?: 0L,
+            createdAt = createdAt?.trim().orEmpty(),
+            isNew = isNew == true,
+            isImportant = isImportant == true,
+            isReadLocal = false,
+            sourceId = context?.sourceId ?: 0,
+            eventId = context?.eventId ?: 0,
+            icon = vcuIcon?.trim().orEmpty().ifBlank { "bell" }
+        )
+    }
+}
+
+private val instantMessagesGson = Gson()
+
+fun parseInstantMessagesResponse(json: JsonElement?): List<NotificationEventEntity> {
+    if (json == null || json.isJsonNull) return emptyList()
+    val rawElements: List<JsonElement> = when {
+        json.isJsonArray -> json.asJsonArray.toList()
+        json.isJsonObject -> {
+            val obj = json.asJsonObject
+            // Sometimes API wraps in payload/items/response; otherwise uses numeric string keys {"0": {...}, "1": {...}}
+            val nested = listOf("payload", "items", "response", "data")
+                .firstNotNullOfOrNull { key -> obj.get(key)?.takeIf { it.isJsonArray || it.isJsonObject } }
+            when {
+                nested != null && nested.isJsonArray -> nested.asJsonArray.toList()
+                nested != null && nested.isJsonObject -> nested.asJsonObject.entrySet().map { it.value }
+                else -> obj.entrySet().map { it.value }
+            }
+        }
+        else -> emptyList()
+    }
+
+    return rawElements.mapNotNull { elem ->
+        if (!elem.isJsonObject) return@mapNotNull null
+        runCatching {
+            instantMessagesGson.fromJson(elem, InstantMessageDto::class.java)?.toEntityOrNull()
+        }.getOrNull()
+    }.sortedByDescending { it.timestamp }
+}

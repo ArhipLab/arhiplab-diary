@@ -22,12 +22,21 @@ android {
         applicationId = "com.nothing.diary"
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "2.7.0"
+        versionCode = 23
+        versionName = "2.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    applicationVariants.all {
+        val variant = this
+        outputs.all {
+            val outputImpl = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
+            val buildSuffix = if (variant.buildType.name == "debug") "-debug" else ""
+            outputImpl?.outputFileName = "ArhipLab-Diary-${variant.flavorName}-v${variant.versionName}${buildSuffix}.apk"
         }
     }
 

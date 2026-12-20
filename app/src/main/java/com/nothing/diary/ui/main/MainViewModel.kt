@@ -11,6 +11,7 @@ import com.nothing.diary.data.local.AttendanceStatus
 import com.nothing.diary.data.local.GradeEntity
 import com.nothing.diary.data.local.HomeworkEntity
 import com.nothing.diary.data.local.LessonEntity
+import com.nothing.diary.data.local.NotificationEventEntity
 import com.nothing.diary.data.local.SessionManager
 import com.nothing.diary.data.local.StarostaStorage
 import com.nothing.diary.data.local.StarostaStudent
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -122,6 +124,24 @@ class MainViewModel(
 
     val subjectSummaries: StateFlow<List<SubjectSummaryEntity>> = repository.subjectSummaries
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val notifications: StateFlow<List<NotificationEventEntity>> = repository.notifications
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val unreadNotificationsCount: StateFlow<Int> = repository.notifications
+        .map { list -> list.count { !it.isReadLocal } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    private val _isLoadingNotifications = MutableStateFlow(false)
+    val isLoadingNotifications: StateFlow<Boolean> = _isLoadingNotifications.asStateFlow()
+
+    private val _notificationsError = MutableStateFlow<String?>(null)
+    val notificationsError: StateFlow<String?> = _notificationsError.asStateFlow()
+
+    private val _canLoadMoreNotifications = MutableStateFlow(true)
+    val canLoadMoreNotifications: StateFlow<Boolean> = _canLoadMoreNotifications.asStateFlow()
+
+    private var notificationsPage = 0
 
     init {
         viewModelScope.launch {
@@ -279,6 +299,53 @@ class MainViewModel(
     fun dismissLessonDetail() {
         _selectedLessonDetail.value = null
         _isLoadingLessonDetail.value = false
+    }
+
+    fun refreshNotifications() {
+        if (_isLoadingNotifications.value) return
+        viewModelScope.launch {
+            _isLoadingNotifications.value = true
+            _notificationsError.value = null
+            notificationsPage = 0
+            repository.refreshNotifications(page = 0, npp = 20)
+                .onSuccess { count ->
+                    _canLoadMoreNotifications.value = !sessionManager.isDemoMode() && count >= 20
+                }
+                .onFailure { err ->
+                    _notificationsError.value = err.message ?: err.javaClass.simpleName
+                }
+            _isLoadingNotifications.value = false
+        }
+    }
+
+    fun loadMoreNotifications() {
+        if (_isLoadingNotifications.value || !_canLoadMoreNotifications.value || sessionManager.isDemoMode()) return
+        viewModelScope.launch {
+            _isLoadingNotifications.value = true
+            _notificationsError.value = null
+            val nextPage = notificationsPage + 1
+            repository.refreshNotifications(page = nextPage, npp = 20)
+                .onSuccess { count ->
+                    notificationsPage = nextPage
+                    _canLoadMoreNotifications.value = count >= 20
+                }
+                .onFailure { err ->
+                    _notificationsError.value = err.message ?: err.javaClass.simpleName
+                }
+            _isLoadingNotifications.value = false
+        }
+    }
+
+    fun markNotificationRead(id: String) {
+        viewModelScope.launch {
+            repository.markNotificationRead(id)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        viewModelScope.launch {
+            repository.markAllNotificationsRead()
+        }
     }
 
     fun logout(onLoggedOut: () -> Unit) {

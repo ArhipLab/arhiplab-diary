@@ -51,7 +51,7 @@ private fun sectionsFor(type: LegalDocType): List<LegalSection> = when (type) {
     LegalDocType.TERMS -> listOf(
         LegalSection(
             heading = "1. СТАТУС ПРИЛОЖЕНИЯ",
-            body = "ArhipLab // Hub — неофициальный open-source клиент для электронного дневника «Моя школа» (только Московская область: school.mosreg.ru). Приложение не связано с Министерством просвещения РФ, Министерством образования МО или порталом Госуслуг."
+            body = "ArhipLab // Diary — неофициальный open-source клиент для электронного дневника «Моя школа» (только Московская область: school.mosreg.ru). Приложение не связано с Министерством просвещения РФ, Министерством образования МО или порталом Госуслуг."
         ),
         LegalSection(
             heading = "2. УЧЁТНАЯ ЗАПИСЬ",

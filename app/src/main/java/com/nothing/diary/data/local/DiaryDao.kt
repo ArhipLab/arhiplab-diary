@@ -92,4 +92,22 @@ interface DiaryDao {
 
     @Query("SELECT * FROM grades ORDER BY id DESC")
     suspend fun getGradesSnapshot(): List<GradeEntity>
+
+    @Query("SELECT * FROM notifications ORDER BY timestamp DESC")
+    fun observeNotifications(): Flow<List<NotificationEventEntity>>
+
+    @Query("SELECT * FROM notifications ORDER BY timestamp DESC")
+    suspend fun getNotificationsSnapshot(): List<NotificationEventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertNotifications(items: List<NotificationEventEntity>)
+
+    @Query("UPDATE notifications SET isReadLocal = 1, isNew = 0 WHERE id = :id")
+    suspend fun markNotificationRead(id: String)
+
+    @Query("UPDATE notifications SET isReadLocal = 1, isNew = 0")
+    suspend fun markAllNotificationsRead()
+
+    @Query("DELETE FROM notifications")
+    suspend fun clearNotifications()
 }

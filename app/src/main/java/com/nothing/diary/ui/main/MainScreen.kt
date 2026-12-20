@@ -52,17 +52,24 @@ import com.nothing.diary.BuildConfig
 import com.nothing.diary.data.local.AppLogger
 import com.nothing.diary.data.local.AppThemeMode
 import com.nothing.diary.data.local.LessonEntity
+import com.nothing.diary.data.local.NotificationEventEntity
 import com.nothing.diary.data.remote.LessonDetailInfo
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Grade
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -147,8 +154,14 @@ fun MainScreen(
     val grades by viewModel.grades.collectAsStateWithLifecycle()
     val subjectSummaries by viewModel.subjectSummaries.collectAsStateWithLifecycle()
     val starostaStudents by viewModel.starostaStudents.collectAsStateWithLifecycle()
+    val notifications by viewModel.notifications.collectAsStateWithLifecycle()
+    val unreadNotificationsCount by viewModel.unreadNotificationsCount.collectAsStateWithLifecycle()
+    val isLoadingNotifications by viewModel.isLoadingNotifications.collectAsStateWithLifecycle()
+    val notificationsError by viewModel.notificationsError.collectAsStateWithLifecycle()
+    val canLoadMoreNotifications by viewModel.canLoadMoreNotifications.collectAsStateWithLifecycle()
 
     var showQuickAddSheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
     var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var showLogsSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
@@ -173,6 +186,7 @@ fun MainScreen(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
+                            .weight(1f, fill = false)
                             .clip(RoundedCornerShape(10.dp))
                             .clickable { showDiagnosticsDialog = true }
                             .padding(vertical = 4.dp, horizontal = 2.dp)
@@ -194,11 +208,12 @@ fun MainScreen(
                             fontFamily = FontFamily.Monospace,
                             fontSize = 11.sp,
                             letterSpacing = 1.4.sp,
-                            color = NothingMuted
+                            color = NothingMuted,
+                            maxLines = 1
                         )
                     }
 
-                    Row {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { viewModel.sync() },
                             modifier = Modifier.size(36.dp)
@@ -224,15 +239,33 @@ fun MainScreen(
                         }
                         Spacer(modifier = Modifier.width(2.dp))
                         IconButton(
-                            onClick = { showLogoutConfirm = true },
+                            onClick = {
+                                showNotificationsSheet = true
+                                viewModel.refreshNotifications()
+                            },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                                contentDescription = "Выйти",
-                                tint = NothingMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Notifications,
+                                    contentDescription = "Уведомления",
+                                    tint = NothingWhite,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                if (unreadNotificationsCount > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 2.dp, y = (-2).dp)
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(NothingBlack)
+                                            .padding(1.dp)
+                                            .clip(CircleShape)
+                                            .background(NothingRed)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -367,6 +400,26 @@ fun MainScreen(
         }
     }
 
+    if (showNotificationsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showNotificationsSheet = false },
+            containerColor = NothingBlack,
+            contentColor = NothingWhite
+        ) {
+            NotificationsSheetContent(
+                items = notifications,
+                unreadCount = unreadNotificationsCount,
+                isLoading = isLoadingNotifications,
+                errorText = notificationsError,
+                canLoadMore = canLoadMoreNotifications,
+                onRefresh = viewModel::refreshNotifications,
+                onLoadMore = viewModel::loadMoreNotifications,
+                onMarkRead = viewModel::markNotificationRead,
+                onMarkAllRead = viewModel::markAllNotificationsRead
+            )
+        }
+    }
+
     if (showSettingsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSettingsSheet = false },
@@ -376,6 +429,10 @@ fun MainScreen(
             SettingsSheetContent(
                 themeMode = themeMode,
                 onSelectTheme = viewModel::setThemeMode,
+                onLogoutClick = {
+                    showSettingsSheet = false
+                    showLogoutConfirm = true
+                },
                 onClose = { showSettingsSheet = false }
             )
         }
@@ -1417,6 +1474,7 @@ private fun LessonDetailSheetContent(
 private fun SettingsSheetContent(
     themeMode: AppThemeMode,
     onSelectTheme: (AppThemeMode) -> Unit,
+    onLogoutClick: () -> Unit,
     onClose: () -> Unit
 ) {
     var activeLegalDoc by remember { mutableStateOf<LegalDocType?>(null) }
@@ -1676,7 +1734,7 @@ private fun SettingsSheetContent(
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
                 Text(
-                    text = "ARHIPLAB // HUB",
+                    text = "ARHIPLAB // DIARY",
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
                     fontSize = 11.sp,
@@ -1690,6 +1748,42 @@ private fun SettingsSheetContent(
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Surface(
+            color = NothingSurface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onLogoutClick)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                    contentDescription = "Выйти",
+                    tint = NothingRed,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ВЫЙТИ ИЗ АККАУНТА",
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.2.sp,
+                    color = NothingRed
+                )
+            }
+        }
     }
 
     activeLegalDoc?.let { docType ->
@@ -1697,5 +1791,339 @@ private fun SettingsSheetContent(
             docType = docType,
             onDismiss = { activeLegalDoc = null }
         )
+    }
+}
+
+@Composable
+private fun NotificationsSheetContent(
+    items: List<NotificationEventEntity>,
+    unreadCount: Int,
+    isLoading: Boolean,
+    errorText: String?,
+    canLoadMore: Boolean,
+    onRefresh: () -> Unit,
+    onLoadMore: () -> Unit,
+    onMarkRead: (String) -> Unit,
+    onMarkAllRead: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 20.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(if (unreadCount > 0) NothingRed else NothingMuted)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "ЛЕНТА СОБЫТИЙ",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        letterSpacing = 1.6.sp,
+                        color = NothingWhite
+                    )
+                    Text(
+                        text = if (unreadCount > 0) {
+                            "НОВЫХ: $unreadCount · ВСЕГО: ${items.size}"
+                        } else {
+                            "ВСЕ ПРОЧИТАНЫ · ${items.size}"
+                        },
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.sp,
+                        color = NothingMuted
+                    )
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (unreadCount > 0) {
+                    IconButton(
+                        onClick = onMarkAllRead,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DoneAll,
+                            contentDescription = "Прочитать всё",
+                            tint = NothingWhite,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onRefresh,
+                    modifier = Modifier.size(34.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Обновить уведомления",
+                        tint = NothingWhite,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        if (isLoading) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                color = NothingRed,
+                trackColor = NothingSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+            )
+        }
+
+        if (!errorText.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                color = NothingSurface,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, NothingRed.copy(alpha = 0.5f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Ошибка загрузки: $errorText",
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = NothingRed,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (items.isEmpty() && !isLoading) {
+            Surface(
+                color = NothingSurface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, NothingBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 28.dp, horizontal = 16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = null,
+                        tint = NothingMuted,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text(
+                        text = "СОБЫТИЙ ПОКА НЕТ",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        letterSpacing = 1.2.sp,
+                        color = NothingWhite
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Как только прилетят оценки или ДЗ — появятся здесь.",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = NothingMuted
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+            ) {
+                items(items, key = { it.id }) { event ->
+                    NotificationEventCard(
+                        event = event,
+                        onClick = { if (!event.isReadLocal) onMarkRead(event.id) }
+                    )
+                }
+
+                if (canLoadMore && items.isNotEmpty()) {
+                    item(key = "load_more_notifications") {
+                        Surface(
+                            color = NothingSurface,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, NothingBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(enabled = !isLoading, onClick = onLoadMore)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = if (isLoading) "ЗАГРУЗКА..." else "ЗАГРУЗИТЬ ЕЩЁ",
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.2.sp,
+                                    color = NothingWhite
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationEventCard(
+    event: NotificationEventEntity,
+    onClick: () -> Unit
+) {
+    val isUnread = !event.isReadLocal
+    val borderColor = if (isUnread) NothingRed.copy(alpha = 0.55f) else NothingBorder
+    val bgColor = if (isUnread) NothingSurfaceElevated else NothingSurface
+    val isGradesEvent = event.title.contains("оцен", ignoreCase = true)
+
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (isUnread) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(NothingRed)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = event.title.uppercase(),
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.1.sp,
+                        color = if (isUnread) NothingWhite else NothingOffWhite
+                    )
+                }
+
+                if (event.createdAt.isNotBlank()) {
+                    Text(
+                        text = formatNotificationDate(event.createdAt),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        color = NothingMuted
+                    )
+                }
+            }
+
+            if (event.description.isNotBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val formatted = remember(event.description, isGradesEvent, NothingOffWhite, NothingRed) {
+                    formatNotificationDescription(
+                        description = event.description,
+                        highlightGrades = isGradesEvent,
+                        baseColor = NothingOffWhite,
+                        badGradeColor = NothingRed
+                    )
+                }
+                Text(
+                    text = formatted,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+}
+
+private fun formatNotificationDate(raw: String): String {
+    // Server format example: "2026.12.18 17:05:17" -> "18.12 · 17:05"
+    val match = Regex("^(\\d{4})\\.(\\d{2})\\.(\\d{2})\\s+(\\d{2}:\\d{2})").find(raw.trim())
+    return if (match != null) {
+        val (_, month, day, time) = match.destructured
+        "$day.$month · $time"
+    } else {
+        raw.trim()
+    }
+}
+
+private fun formatNotificationDescription(
+    description: String,
+    highlightGrades: Boolean,
+    baseColor: Color,
+    badGradeColor: Color
+) = buildAnnotatedString {
+    val lines = description.split("\n")
+    val gradeLineRegex = Regex("^(.*?\\s[-–—]\\s*)([2-5](?:,\\s*[2-5])*)(.*)$")
+
+    lines.forEachIndexed { idx, line ->
+        val trimmed = line.trim()
+        val match = if (highlightGrades) gradeLineRegex.find(trimmed) else null
+        if (match != null) {
+            val prefix = match.groupValues[1]
+            val gradesStr = match.groupValues[2]
+            val suffix = match.groupValues[3]
+            withStyle(SpanStyle(color = baseColor)) { append(prefix) }
+            val parts = gradesStr.split(",")
+            parts.forEachIndexed { gIdx, part ->
+                val g = part.trim()
+                val gColor = when (g) {
+                    "5" -> Color(0xFF4ADE80)
+                    "4" -> Color(0xFF60A5FA)
+                    "3", "2", "1" -> badGradeColor
+                    else -> baseColor
+                }
+                withStyle(SpanStyle(color = gColor, fontWeight = FontWeight.Bold)) {
+                    append(g)
+                }
+                if (gIdx < parts.lastIndex) {
+                    withStyle(SpanStyle(color = baseColor)) { append(", ") }
+                }
+            }
+            if (suffix.isNotEmpty()) {
+                withStyle(SpanStyle(color = baseColor.copy(alpha = 0.72f))) { append(suffix) }
+            }
+        } else {
+            withStyle(SpanStyle(color = baseColor)) { append(trimmed) }
+        }
+        if (idx < lines.lastIndex) append("\n")
     }
 }
