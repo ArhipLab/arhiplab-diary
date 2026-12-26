@@ -1005,8 +1005,58 @@ private fun DeleteConfirmDialog(
 }
 
 @Composable
+fun GradeBadge(
+    grade: GradeEntity,
+    modifier: Modifier = Modifier,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
+    scoreFontSize: androidx.compose.ui.unit.TextUnit = 19.sp,
+    weightFontSize: androidx.compose.ui.unit.TextUnit = 9.sp
+) {
+    val isBad = grade.score <= 3
+    val bg = if (isBad) NothingRed else NothingBlack
+    val border = if (isBad) NothingRed.copy(alpha = 0.85f) else NothingWhite.copy(alpha = 0.28f)
+    val content = if (isBad) NothingWhite else NothingWhite
+    val shape = RoundedCornerShape(size * 0.24f)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+    ) {
+        Text(
+            text = grade.score.toString(),
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = scoreFontSize,
+            lineHeight = scoreFontSize,
+            color = content
+        )
+        val weightText = grade.weight.trim()
+        if (weightText.isNotEmpty()) {
+            Text(
+                text = weightText.removePrefix("x").removePrefix("X"),
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = weightFontSize,
+                lineHeight = weightFontSize,
+                color = content.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 2.dp)
+            )
+        }
+    }
+}
+
+internal fun List<GradeEntity>.gradesForLesson(lesson: LessonEntity): List<GradeEntity> =
+    filter { it.matchesLesson(lesson) }
+
+@Composable
 fun LessonsTabContent(
     lessons: List<LessonEntity>,
+    grades: List<GradeEntity>,
     selectedDate: java.time.LocalDate,
     onSelectDate: (java.time.LocalDate) -> Unit,
     onShiftWeek: (Long) -> Unit,
@@ -1156,125 +1206,104 @@ fun LessonsTabContent(
                             !nowTime.isBefore(startParsed) &&
                             nowTime.isBefore(endParsed)
 
-                        if (isActiveNow) {
-                            Surface(
-                                color = NothingWhite,
-                                shape = RoundedCornerShape(24.dp),
+                        val lessonGrades = remember(grades, lesson.dateIso, lesson.subject) {
+                            grades.gradesForLesson(lesson)
+                        }
+
+                        val cardTextPrimary = if (isActiveNow) NothingBlack else NothingWhite
+                        val cardTextSecondary = if (isActiveNow) NothingBlack.copy(alpha = 0.7f) else NothingMuted
+                        val cardTextTime = if (isActiveNow) NothingBlack else NothingOffWhite
+                        val cardTextHw = if (isActiveNow) NothingBlack.copy(alpha = 0.8f) else NothingOffWhite.copy(alpha = 0.78f)
+                        val cardNumberColor = if (isActiveNow) NothingBlack.copy(alpha = 0.65f) else NothingMuted
+
+                        Surface(
+                            color = if (isActiveNow) NothingWhite else NothingSurface,
+                            shape = RoundedCornerShape(if (isActiveNow) 24.dp else 20.dp),
+                            border = if (isActiveNow) null else BorderStroke(1.dp, NothingBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(if (isActiveNow) 24.dp else 20.dp))
+                                .clickable { onLessonClick(lesson) }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .clickable { onLessonClick(lesson) }
+                                    .padding(
+                                        horizontal = if (isActiveNow) 20.dp else 18.dp,
+                                        vertical = if (isActiveNow) 20.dp else 16.dp
+                                    )
                             ) {
-                                Column(modifier = Modifier.padding(20.dp)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(8.dp)
-                                                        .clip(CircleShape)
-                                                        .background(NothingRed)
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                Text(
-                                                    text = "СЕЙЧАС · УРОК №${lesson.orderIndex}",
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 11.sp,
-                                                    letterSpacing = 1.4.sp,
-                                                    color = NothingBlack
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "%02d".format(lesson.orderIndex),
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 22.sp,
+                                    color = cardNumberColor,
+                                    modifier = Modifier.padding(end = 14.dp)
+                                )
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (isActiveNow) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(NothingRed)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
                                             Text(
-                                                text = lesson.subject,
+                                                text = "СЕЙЧАС · УРОК №${lesson.orderIndex}",
                                                 fontFamily = FontFamily.Monospace,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 19.sp,
+                                                fontSize = 11.sp,
+                                                letterSpacing = 1.4.sp,
                                                 color = NothingBlack
                                             )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = "${lesson.teacher} · КАБ. ${lesson.room}",
-                                                fontSize = 13.sp,
-                                                color = NothingBlack.copy(alpha = 0.7f)
-                                            )
                                         }
-                                        Text(
-                                            text = "${lesson.startTime}\n${lesson.endTime}",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 13.sp,
-                                            color = NothingBlack
-                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
                                     }
+                                    Text(
+                                        text = lesson.subject,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = if (isActiveNow) 18.sp else 15.sp,
+                                        color = cardTextPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = "${lesson.teacher} · КАБ. ${lesson.room}",
+                                        fontSize = 12.sp,
+                                        color = cardTextSecondary
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${lesson.startTime}–${lesson.endTime}",
+                                        fontFamily = FontFamily.Monospace,
+                                        fontSize = 11.sp,
+                                        color = cardTextTime
+                                    )
                                     if (lesson.homeworkText.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Spacer(modifier = Modifier.height(6.dp))
                                         Text(
                                             text = "ДЗ: ${lesson.homeworkText}",
                                             fontSize = 12.sp,
                                             lineHeight = 17.sp,
-                                            color = NothingBlack.copy(alpha = 0.8f)
+                                            color = cardTextHw
                                         )
                                     }
                                 }
-                            }
-                        } else {
-                            Surface(
-                                color = NothingSurface,
-                                shape = RoundedCornerShape(20.dp),
-                                border = BorderStroke(1.dp, NothingBorder),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable { onLessonClick(lesson) }
-                            ) {
-                                Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+
+                                if (lessonGrades.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text(
-                                            text = "%02d".format(lesson.orderIndex),
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 16.sp,
-                                            color = NothingMuted
-                                        )
-                                        Spacer(modifier = Modifier.width(16.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = lesson.subject,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
-                                                color = NothingWhite
-                                            )
-                                            Spacer(modifier = Modifier.height(3.dp))
-                                            Text(
-                                                text = "${lesson.teacher} · КАБ. ${lesson.room}",
-                                                fontSize = 12.sp,
-                                                color = NothingMuted
-                                            )
+                                        lessonGrades.forEach { grade ->
+                                            GradeBadge(grade = grade)
                                         }
-                                        Text(
-                                            text = "${lesson.startTime}–${lesson.endTime}",
-                                            fontFamily = FontFamily.Monospace,
-                                            fontSize = 12.sp,
-                                            color = NothingOffWhite
-                                        )
-                                    }
-                                    if (lesson.homeworkText.isNotBlank()) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text(
-                                            text = "ДЗ: ${lesson.homeworkText}",
-                                            fontSize = 12.sp,
-                                            lineHeight = 17.sp,
-                                            color = NothingOffWhite.copy(alpha = 0.78f)
-                                        )
                                     }
                                 }
                             }

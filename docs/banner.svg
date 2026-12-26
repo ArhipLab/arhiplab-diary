@@ -59,7 +59,7 @@
     <!-- Feature pills -->
     <g transform="translate(0, 154)">
       <rect x="0" y="0" width="112" height="28" rx="14" fill="#FFFFFF" />
-      <text x="56" y="18" text-anchor="middle" fill="#000000" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700">v2.8.0</text>
+      <text x="56" y="18" text-anchor="middle" fill="#000000" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="700">v2.8.1</text>
 
       <rect x="124" y="0" width="160" height="28" rx="14" fill="#18181B" stroke="#27272A" stroke-width="1.2" />
       <text x="204" y="18" text-anchor="middle" fill="#EAEAEA" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600">JETPACK COMPOSE</text>

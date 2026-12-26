@@ -512,7 +512,9 @@ data class LessonDetailInfo(
     val homeworks: List<String>,
     val materials: List<LessonMaterialUi>,
     val marks: List<String>,
-    val isFromNetwork: Boolean
+    val isFromNetwork: Boolean,
+    /** Оценки из Room-таблицы grades, относящиеся к этому уроку (дата + предмет). */
+    val lessonGrades: List<GradeEntity> = emptyList()
 )
 
 // --- /api/instantmessages/v1 ---

@@ -941,6 +941,16 @@ class DiaryRepository(
         dao.setWallPostPinned(id, !currentPinned)
     }
 
+    suspend fun getGradesForLesson(lesson: LessonEntity): List<GradeEntity> =
+        withContext(Dispatchers.IO) {
+            val dayIso = lesson.dateIso.trim()
+            if (dayIso.isBlank()) return@withContext emptyList()
+            val subjectKey = lesson.subject.trim().lowercase()
+            dao.getGradesSnapshot().filter { g ->
+                g.dateIso.trim() == dayIso && g.subject.trim().lowercase() == subjectKey
+            }
+        }
+
     suspend fun fetchLessonDetail(lesson: LessonEntity): com.nothing.diary.data.remote.LessonDetailInfo =
         withContext(Dispatchers.IO) {
             val cachedFallback = com.nothing.diary.data.remote.LessonDetailInfo(

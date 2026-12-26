@@ -118,6 +118,9 @@ import com.nothing.diary.ui.theme.NothingRed
 import com.nothing.diary.ui.theme.NothingSurface
 import com.nothing.diary.ui.theme.NothingSurfaceElevated
 import com.nothing.diary.ui.theme.NothingWhite
+import com.nothing.diary.ui.theme.NewYearHeaderAccent
+import com.nothing.diary.ui.theme.NewYearGarland
+import com.nothing.diary.ui.theme.SnowfallOverlay
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
@@ -147,6 +150,7 @@ fun MainScreen(
     val syncDiagnostics by viewModel.syncDiagnostics.collectAsStateWithLifecycle()
     val studentClass by viewModel.studentClass.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val newYearVibe by viewModel.newYearVibe.collectAsStateWithLifecycle()
 
     val wallPosts by viewModel.wallPosts.collectAsStateWithLifecycle()
     val homework by viewModel.homework.collectAsStateWithLifecycle()
@@ -295,6 +299,15 @@ fun MainScreen(
                             .height(2.dp)
                     )
                 }
+
+                if (newYearVibe) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    NewYearGarland(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(16.dp)
+                    )
+                }
             }
         },
         bottomBar = {
@@ -346,6 +359,7 @@ fun MainScreen(
                     )
                     MainTab.LESSONS -> LessonsTabContent(
                         lessons = lessons,
+                        grades = grades,
                         selectedDate = selectedLessonDate,
                         onSelectDate = viewModel::selectLessonDate,
                         onShiftWeek = viewModel::shiftLessonWeek,
@@ -369,6 +383,9 @@ fun MainScreen(
                         onMarkAllPresent = viewModel::markAllStarostaPresent
                     )
                 }
+            }
+            if (newYearVibe) {
+                SnowfallOverlay(modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -429,6 +446,8 @@ fun MainScreen(
             SettingsSheetContent(
                 themeMode = themeMode,
                 onSelectTheme = viewModel::setThemeMode,
+                newYearVibe = newYearVibe,
+                onToggleNewYearVibe = viewModel::setNewYearVibeEnabled,
                 onLogoutClick = {
                     showSettingsSheet = false
                     showLogoutConfirm = true
@@ -1438,7 +1457,52 @@ private fun LessonDetailSheetContent(
             }
         }
 
-        if (detail.marks.isNotEmpty()) {
+        if (detail.lessonGrades.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Surface(
+                color = NothingSurface,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, NothingBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "ОЦЕНКИ ЗА УРОК",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        letterSpacing = 1.3.sp,
+                        color = NothingMuted
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    detail.lessonGrades.forEachIndexed { idx, grade ->
+                        if (idx > 0) Spacer(modifier = Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GradeBadge(grade = grade, size = 48.dp, scoreFontSize = 21.sp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = grade.score.toString() + " · " + grade.subject,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = NothingWhite
+                                )
+                                if (grade.comment.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = grade.comment,
+                                        fontSize = 13.sp,
+                                        lineHeight = 18.sp,
+                                        color = NothingOffWhite
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (detail.marks.isNotEmpty()) {
             Spacer(modifier = Modifier.height(12.dp))
             Surface(
                 color = NothingSurface,
@@ -1474,6 +1538,8 @@ private fun LessonDetailSheetContent(
 private fun SettingsSheetContent(
     themeMode: AppThemeMode,
     onSelectTheme: (AppThemeMode) -> Unit,
+    newYearVibe: Boolean,
+    onToggleNewYearVibe: (Boolean) -> Unit,
     onLogoutClick: () -> Unit,
     onClose: () -> Unit
 ) {
@@ -1616,6 +1682,87 @@ private fun SettingsSheetContent(
                             color = subColor
                         )
                     }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        val nyBg by animateColorAsState(
+            targetValue = if (newYearVibe) NothingWhite else NothingSurface,
+            animationSpec = tween(180),
+            label = "SettingsNewYearBg"
+        )
+        val nyBorder by animateColorAsState(
+            targetValue = if (newYearVibe) NothingWhite else NothingBorder,
+            animationSpec = tween(180),
+            label = "SettingsNewYearBorder"
+        )
+        val nyTitle by animateColorAsState(
+            targetValue = if (newYearVibe) NothingBlack else NothingWhite,
+            animationSpec = tween(180),
+            label = "SettingsNewYearTitle"
+        )
+        val nySub by animateColorAsState(
+            targetValue = if (newYearVibe) NothingBlack.copy(alpha = 0.6f) else NothingMuted,
+            animationSpec = tween(180),
+            label = "SettingsNewYearSub"
+        )
+        Surface(
+            color = nyBg,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, nyBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable { onToggleNewYearVibe(!newYearVibe) }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "НОВОГОДНИЙ ВАЙБ",
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.sp,
+                        color = nyTitle
+                    )
+                    Text(
+                        text = "СНЕГ И МИНИ-ГИРЛЯНДА",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        color = nySub
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                val thumbOffset by animateDpAsState(
+                    targetValue = if (newYearVibe) 20.dp else 0.dp,
+                    animationSpec = tween(180),
+                    label = "SettingsNewYearThumb"
+                )
+                Box(
+                    contentAlignment = Alignment.CenterStart,
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (newYearVibe) NothingRed else NothingSurfaceElevated)
+                        .border(1.dp, if (newYearVibe) NothingRed else NothingBorder, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = thumbOffset)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(NothingWhite)
+                    )
                 }
             }
         }

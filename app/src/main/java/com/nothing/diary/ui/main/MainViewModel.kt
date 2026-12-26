@@ -33,6 +33,12 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import kotlin.coroutines.resume
 
+internal fun GradeEntity.matchesLesson(lesson: LessonEntity): Boolean {
+    val dayIso = lesson.dateIso.trim()
+    if (dayIso.isBlank()) return false
+    return dateIso.trim() == dayIso && subject.trim().lowercase() == lesson.subject.trim().lowercase()
+}
+
 enum class MainTab(val label: String, val shortLabel: String) {
     WALL("Стена", "СТЕНА"),
     HOMEWORK("ДЗ", "ДЗ"),
@@ -67,6 +73,12 @@ class MainViewModel(
 
     fun setThemeMode(mode: AppThemeMode) {
         sessionManager.setThemeMode(mode)
+    }
+
+    val newYearVibe: StateFlow<Boolean> = sessionManager.newYearVibe
+
+    fun setNewYearVibeEnabled(enabled: Boolean) {
+        sessionManager.setNewYearVibeEnabled(enabled)
     }
 
     private val _studentClass = MutableStateFlow(sessionManager.getClassName().orEmpty())
@@ -276,6 +288,7 @@ class MainViewModel(
     }
 
     fun openLessonDetail(lesson: LessonEntity) {
+        val localGrades = grades.value.filter { it.matchesLesson(lesson) }
         _selectedLessonDetail.value = com.nothing.diary.data.remote.LessonDetailInfo(
             lesson = lesson,
             teacherFullName = lesson.teacher,
@@ -284,13 +297,16 @@ class MainViewModel(
             homeworks = listOfNotNull(lesson.homeworkText.takeIf { it.isNotBlank() }),
             materials = emptyList(),
             marks = emptyList(),
-            isFromNetwork = false
+            isFromNetwork = false,
+            lessonGrades = localGrades
         )
         _isLoadingLessonDetail.value = true
         viewModelScope.launch {
             val detail = repository.fetchLessonDetail(lesson)
+            val freshGrades = runCatching { repository.getGradesForLesson(lesson) }
+                .getOrDefault(localGrades)
             if (_selectedLessonDetail.value?.lesson?.id == lesson.id) {
-                _selectedLessonDetail.value = detail
+                _selectedLessonDetail.value = detail.copy(lessonGrades = freshGrades)
             }
             _isLoadingLessonDetail.value = false
         }

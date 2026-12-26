@@ -35,6 +35,16 @@ class SessionManager(context: Context) {
         _themeMode.value = mode
     }
 
+    private val _newYearVibe = MutableStateFlow(prefs.getBoolean(KEY_NEW_YEAR_VIBE, false))
+    val newYearVibe: StateFlow<Boolean> = _newYearVibe.asStateFlow()
+
+    fun isNewYearVibeEnabled(): Boolean = _newYearVibe.value
+
+    fun setNewYearVibeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NEW_YEAR_VIBE, enabled).apply()
+        _newYearVibe.value = enabled
+    }
+
     private fun createEncryptedPrefs(appContext: Context): SharedPreferences {
         val masterKey = MasterKey.Builder(appContext)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
@@ -219,6 +229,7 @@ class SessionManager(context: Context) {
         private const val KEY_KNOWN_HW_IDS = "known_hw_ids"
         private const val KEY_DONE_HW_KEYS = "done_homework_keys"
         private const val KEY_THEME_MODE = "app_theme_mode"
+        private const val KEY_NEW_YEAR_VIBE = "new_year_vibe_enabled"
         const val DEFAULT_PORTAL_URL = "https://authedu.mosreg.ru/50/"
         const val DEFAULT_TARGET_REDIRECT = "https://authedu.mosreg.ru/diary"
 
